@@ -1,0 +1,85 @@
+import urllib.request, urllib.parse, json, time, re, os
+
+proxy = urllib.request.ProxyHandler({'https':'http://127.0.0.1:54888','http':'http://127.0.0.1:54888'})
+opener = urllib.request.build_opener(proxy)
+UA = {'User-Agent':'ebookfetch/1.0 (educational)'}
+
+def api(params, retries=8):
+    params['format']='json'
+    u='https://zh.wikisource.org/w/api.php?'+urllib.parse.urlencode(params)
+    req=urllib.request.Request(u,headers=UA)
+    for i in range(retries):
+        try: return json.loads(opener.open(req,timeout=45).read().decode('utf-8'))
+        except Exception:
+            if i==retries-1: raise
+            time.sleep(0.8*(i+1))
+
+def clean(wt):
+    wt = re.sub(r'\{\{Novel\|[^\n]*\}\}', '', wt)
+    wt = re.sub(r'\{\{YL\|(\d+)\}\}', r'\1年', wt)
+    wt = re.sub(r'\{-[^-]*-\}', '', wt)
+    wt = re.sub(r'\{\{[^{}|]*\|([^{}|]*)\}\}', r'\1', wt)
+    wt = re.sub(r'\{\{[^{}]*\}\}', '', wt)
+    wt = re.sub(r'<!--.*?-->', '', wt, flags=re.S)
+    wt = re.sub(r'\[\[([^\]|]*)\|([^\]]*)\]\]', r'\2', wt)
+    wt = re.sub(r'\[\[([^\]]*)\]\]', r'\1', wt)
+    wt = wt.replace("'''",'').replace("''",'')
+    wt = re.sub(r'^:+', '　　', wt, flags=re.M)
+    wt = re.sub(r'^----+\s*$', '', wt, flags=re.M)
+    wt = re.sub(r'^[a-z]{2,3}:[^\n]*$', '', wt, flags=re.M)
+    wt = re.sub(r'^100%\s*$', '', wt, flags=re.M)
+    wt = re.sub(r'\n{3,}', '\n\n', wt)
+    return wt.strip()
+
+def get_chapters(book):
+    r=api({'action':'query','list':'allpages','apprefix':book,'apnamespace':0,'aplimit':500})
+    pages=[p['title'] for p in r.get('query',{}).get('allpages',[])]
+    ch=[p for p in pages if p.startswith(book+'/') and re.search(r'\d', p.split('/')[-1])]
+    def key(t):
+        m=re.search(r'(\d+)', t.split('/')[-1]); return int(m.group(1)) if m else 0
+    return sorted(ch, key=key)
+
+def fetch_batch(titles):
+    # 一次请求最多50页的 wikitext
+    r=api({'action':'query','prop':'revisions','rvprop':'content','rvslots':'main','titles':'|'.join(titles)})
+    out={}
+    for pid,p in r.get('query',{}).get('pages',{}).items():
+        try:
+            wt=p['revisions'][0]['slots']['main']['*']
+            out[p['title']]=clean(wt)
+        except Exception: pass
+    return out
+
+BOOKS = [
+    ('三國演義','三国演义'), ('西遊記','西游记'), ('水滸傳','水浒传'),
+    ('紅樓夢','红楼梦'), ('封神演義','封神演义'), ('三俠五義','三侠五义'),
+    ('施公案','施公案'), ('東周列國志','东周列国志'), ('隋唐演義','隋唐演义'),
+    ('聊齋志異','聊斋志异'), ('鏡花緣','镜花缘'), ('老殘遊記','老残游记'),
+    ('儒林外史','儒林外史'), ('兒女英雄傳','儿女英雄传'), ('官場現形記','官场现形记'),
+    ('孽海花','孽海花'), ('海上花列傳','海上花列传'),
+]
+
+outdir='ebooks_out'; os.makedirs(outdir,exist_ok=True)
+for book, name in BOOKS:
+    outpath=os.path.join(outdir,name+'.txt')
+    try: chapters=get_chapters(book)
+    except Exception as e:
+        print(f'[{book}] 列章节失败 {e}',flush=True); continue
+    print(f'[{book}] 开始抓取 {len(chapters)} 章',flush=True)
+    parts=[name+'\n\n']; got=0
+    for i in range(0,len(chapters),50):
+        batch=chapters[i:i+50]
+        try:
+            data=fetch_batch(batch)
+            for t in batch:
+                txt=data.get(t,'')
+                if len(txt)>20:
+                    parts.append('\n\n'+txt+'\n'); got+=1
+        except Exception as e:
+            print(f'  [{book}] 批次{i//50+1}失败: {str(e)[:50]}',flush=True)
+        time.sleep(0.2)
+    content=''.join(parts)
+    with open(outpath,'w',encoding='utf-8') as f: f.write(content)
+    print(f'[{book}] 完成 {got}/{len(chapters)}章 {len(content)//1024}KB',flush=True)
+
+print('=== ALL DONE ===',flush=True)
