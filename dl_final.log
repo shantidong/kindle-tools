@@ -1,0 +1,8 @@
+待下载公版书: 15
+  已有 一九八四.mobi
+  FAIL 二十四史 - 多人.mobi
+Traceback (most recent call last):
+  File "C:\Users\Administrator\WorkBuddy\2026-11-25-23-38-09\dl_final.py", line 35, in <module>
+    with open(dest,'wb') as o: o.write(data)
+         ~~~~^^^^^^^^^^^
+PermissionError: [Errno 13] Permission denied: 'G:/documents\\二十年目睹之怪现状.mobi'
