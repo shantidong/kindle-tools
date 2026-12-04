@@ -1,0 +1,5 @@
+.workbuddy/
+mobi_ebooks_full.zip
+__pycache__/
+*.pyc
+*.db-journal
